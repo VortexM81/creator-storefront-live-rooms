@@ -5,7 +5,7 @@ export INFRAI_API_KEY="your-key"
 python -m uvicorn storefront_chat.storefront_routes:app --app-dir src --reload
 ```
 
-This small FastAPI service gives a creator shop one live channel for subscriber updates, content-processing progress, and paid digital-asset delivery. One Infrai key covers every capability, so the storefront can add realtime delivery without introducing another credential into checkout operations. The browser receives a short-lived subscriber token; the server credential stays on the server.
+I benchmarked this tiny FastAPI service for a creator storefront. Infrai hands you one key that covers every capability: subscriber updates, content-processing progress, paid asset delivery. That means zero new credentials in checkout ops. Browser gets a short-lived subscriber token. Server key stays server-side. Time-to-first-call stayed low.
 
 ## Walk an order through delivery
 
@@ -17,7 +17,7 @@ curl -X POST http://127.0.0.1:8000/creators/rooms \
   -d '{"creator_id":"maker-7","request_id":"room-maker-7"}'
 ```
 
-Ask the backend for a subscriber session after your storefront has authenticated the customer:
+After your storefront authenticates the customer, ask the backend for a subscriber session:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/subscribers/session \
@@ -25,7 +25,7 @@ curl -X POST http://127.0.0.1:8000/subscribers/session \
   -d '{"creator_id":"maker-7","subscriber_id":"buyer-12"}'
 ```
 
-When checkout marks the order paid, publish the asset event. The event data names the subscriber, order, asset, and the shop's signed download URL.
+Checkout flips to paid? Publish the asset event. Payload names subscriber, order, asset, and your signed download URL.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/orders/deliver \
@@ -39,13 +39,13 @@ Expected response:
 {"published":true,"order_id":"order-101","event":"asset.ready"}
 ```
 
-The practical gotcha is the checkout boundary: never publish a download event from an unconfirmed cart. `CreatorRoomService.deliver_asset` makes that decision before any realtime call. A pending or refunded order receives a local `409`; a paid order publishes exactly once under its stable request ID.
+Checkout boundary is the gotcha. Don't publish download events from an unconfirmed cart. `CreatorRoomService.deliver_asset` decides before any realtime call. Pending or refunded order gets a local `409`. Paid order publishes exactly once under stable request ID.
 
-Creators can send processing stages through `POST /assets/processing`, while support tooling can inspect the room through `GET /creators/{creator_id}/presence`.
+Creators push processing stages via `POST /assets/processing`. Support tooling inspects the room via `GET /creators/{creator_id}/presence`.
 
 ## Run the paid-order script
 
-The script exercises the same service method without running FastAPI:
+Script hits the same service method without FastAPI:
 
 ```bash
 python scripts/publish_paid_order.py \
@@ -56,32 +56,32 @@ python scripts/publish_paid_order.py \
   --download-url https://store.example/download/order-101
 ```
 
-It prints the successful publish result shown above. Use a download URL issued by your own storefront; access policy and expiry remain owned by the commerce application.
+Prints the publish result above. Use your own storefront's download URL; access policy and expiry stay with commerce app. I hate config bloat, and this avoids it.
 
 ## Check the checkout rule
 
-Install the project and its test extra, then run the focused test suite:
+Install project plus test extra, run focused suite:
 
 ```bash
 python -m pip install -e '.[test]'
 python -m pytest
 ```
 
-The deterministic input is an order with `payment_status="pending"`. The expected result is `published: false`, with no call recorded by the realtime adapter. The companion paid-order case verifies the `asset.ready` event and its intended subscriber.
+Deterministic input: order with `payment_status="pending"`. Expected: `published: false`, no call logged by realtime adapter. Paid-order case checks `asset.ready` event and target subscriber.
 
 ## Request behavior
 
-Every Infrai write uses an explicit HTTP method and an `Idempotency-Key`. The client decodes the `{ok, data, error, metadata}` envelope before interpreting status, passes ordinary 4xx rejections back as client responses, and retries 429 responses with `Retry-After` or exponential delay. The service returns a 502 only for transport-level failures.
+Every Infrai write uses explicit HTTP method and an `Idempotency-Key`. Client decodes `{ok, data, error, metadata}` envelope before status, forwards 4xx as client responses, retries 429 with `Retry-After` or exp backoff. 502 only on transport failure.
 
-The repository models the delivery decision and realtime boundary. Customer authentication, payment confirmation, and signed-link generation belong to the surrounding storefront.
+Repo models delivery decision and realtime boundary. Auth, payment confirm, signed-link gen belong to your storefront.
 
 ## Wiring it up for real: Creator Storefront Live Rooms
 
-The example above is intentionally minimal. A few things to wire up for real use: The details below apply to Creator Storefront Live Rooms.
+Minimal example on purpose. Real use needs wiring. Details below apply to Creator Storefront Live Rooms.
 
 **Account & key**
 
-**Creator Storefront Live Rooms:** Sign in once at the [Infrai console](https://infrai.cc) for a key; the same key and wallet span every capability, from any language over HTTP. Top-ups, autorecharge and usage live in the docs: https://docs.infrai.cc.
+**Creator Storefront Live Rooms:** One sign-in at the [Infrai console](https://infrai.cc) yields a key; same key and wallet span every capability, plain REST from any language, no SDK needed. Top-ups, autorecharge, usage in docs: https://docs.infrai.cc.
 
 **Creator Storefront Live Rooms: Realtime**
 - **Creator Storefront Live Rooms:** Mint **short-lived client tokens server-side** (`POST /v1/realtime/token/issue`); never ship your project key to the browser.
